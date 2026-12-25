@@ -1,0 +1,45 @@
+:root{--bg:#f4f7f5;--card:#ffffff;--text:#17352b;--muted:#5b7268;--accent:#0e7c61;--accent2:#e8f4ef;--warn:#b3261e;--border:#d5e2db;--gold:#c98a1b}
+body[data-theme="sand"]{--bg:#faf5ec;--card:#fffdf8;--text:#3d2f16;--muted:#7d6c4d;--accent:#a86e12;--accent2:#f6ecd8;--border:#e7dcc4}
+body[data-theme="sky"]{--bg:#eef4fb;--card:#ffffff;--text:#17324e;--muted:#5a7189;--accent:#1c6fb8;--accent2:#e3eef9;--border:#cfdfef}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",Tahoma,Arial,sans-serif;background:var(--bg);color:var(--text);font-size:19px;line-height:1.6}
+.topbar{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:center;padding:16px 22px;background:var(--card);border-bottom:2px solid var(--border);position:sticky;top:0;z-index:5}
+.topbar h1{margin:0;font-size:30px}
+.muted{color:var(--muted);margin:2px 0}
+.badge{background:var(--accent2);border:1px solid var(--border);border-radius:999px;padding:4px 14px;font-size:16px}
+.top-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+button{background:var(--accent);color:#fff;border:0;border-radius:12px;padding:10px 20px;font-size:18px;cursor:pointer;font-family:inherit}
+button.secondary{background:var(--accent2);color:var(--text);border:1px solid var(--border)}
+button.danger{background:var(--warn)}
+button:disabled{opacity:.55;cursor:wait}
+input,select,textarea{width:100%;padding:11px 14px;font-size:19px;border:1.5px solid var(--border);border-radius:12px;background:var(--card);color:var(--text);font-family:inherit}
+label{display:block;margin:12px 0 4px;font-weight:600}
+main{max-width:1180px;margin:0 auto;padding:20px 16px 60px}
+.layout{display:grid;grid-template-columns:250px 1fr;gap:20px;align-items:start}
+nav.side{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:14px;position:sticky;top:110px}
+nav.side h3{margin:14px 6px 6px;color:var(--muted);font-size:16px}
+nav.side button{display:block;width:100%;text-align:right;background:transparent;color:var(--text);padding:11px 12px;border-radius:10px}
+nav.side button.active{background:var(--accent2);font-weight:700;color:var(--accent)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:20px;margin-bottom:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
+.stat{background:var(--accent2);border-radius:16px;padding:16px}
+.stat b{display:block;font-size:30px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:14px}
+table{width:100%;border-collapse:collapse;font-size:18px}
+th,td{padding:10px;border-bottom:1px solid var(--border);text-align:right;vertical-align:top}
+.table-wrap{overflow-x:auto}
+.empty{border:2px dashed var(--border);border-radius:16px;padding:26px;text-align:center;color:var(--muted)}
+.alert{background:#fdecea;border:1px solid #f3c2bd;color:#7a1710;border-radius:14px;padding:14px 18px;margin-bottom:14px}
+.ok{background:var(--accent2);border-radius:14px;padding:14px 18px;margin-bottom:14px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}
+.cal .day{border:1px solid var(--border);border-radius:12px;padding:10px;min-height:74px;background:var(--card);color:var(--text);text-align:right}
+.cal .day b{display:block;font-size:16px;color:var(--muted)}
+.cal .day.has{background:var(--accent2)}
+.modal{position:fixed;inset:0;background:rgba(10,30,24,.45);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
+.modal[hidden]{display:none}
+.modal-card{background:var(--card);border-radius:20px;padding:24px;max-width:560px;width:100%;max-height:88vh;overflow:auto}
+.pw-wrap{position:relative}
+.pw-wrap button{position:absolute;inset-inline-end:6px;top:50%;transform:translateY(-50%);background:transparent;padding:6px 10px;font-size:20px}
+.pw-wrap input{padding-inline-end:52px}
+code{background:var(--accent2);padding:2px 8px;border-radius:8px;direction:ltr;display:inline-block}
+@media(max-width:760px){.layout{grid-template-columns:1fr}nav.side{position:static}body{font-size:18px}.cal{grid-template-columns:repeat(4,1fr)}}

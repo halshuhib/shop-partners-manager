@@ -1,0 +1,81 @@
+rules_version = '2';
+// مدير المحل والشركاء — قواعد عزل صارمة وإقلاع آمن للمدير
+//
+// الإقلاع: مستند system/bootstrap يُنشأ يدويًا من لوحة Firebase (اللوحة تتجاوز
+// القواعد) وفيه حقل managerUid = معرّف حساب المدير من Authentication.
+// إنشاء عضوية مدير ذاتيًا مسموح فقط لحساب يطابق managerUid؛ فلا يستطيع أي
+// غريب إنشاء حساب Email/Password ومنح نفسه مديرًا. بقية العضويات ينشئها
+// المدير فقط من إعدادات البرنامج. لا وصول لغير المسجلين لأي شيء، ولا حذف:
+// الأرشفة والاستعادة فقط.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function memberPath() { return /databases/$(database)/documents/members/$(request.auth.uid); }
+    function member() { return get(memberPath()).data; }
+    function isMember() { return signedIn() && exists(memberPath()) &&
+      member().get('archived', false) != true &&
+      member().get('role', '') in ['manager', 'partner']; }
+    function isManager() { return isMember() && member().get('role', '') == 'manager'; }
+    function can(perm) { return isManager() ||
+      (isMember() && member().get('perms', {}).get(perm, false) == true); }
+    function bootstrapPath() { return /databases/$(database)/documents/system/bootstrap; }
+    function isBootstrapManager() { return signedIn() && exists(bootstrapPath()) &&
+      get(bootstrapPath()).data.get('managerUid', '') == request.auth.uid; }
+
+    // مستند الإقلاع: قراءة للمسجلين فقط (لا يحوي سوى UID المدير)،
+    // والكتابة ممنوعة من العميل إطلاقًا؛ يُنشأ ويُعدَّل من لوحة Firebase فقط.
+    match /system/bootstrap {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    // عضويات المستخدمين: كل مستخدم يقرأ عضويته، والمدير يدير الكل.
+    // المدير الأول ينشئ عضويته بنفسه فقط إن طابق UID قيمة bootstrap.managerUid.
+    // بقية العضويات ينشئها المدير فقط. لا حذف؛ أرشفة فقط، ولا يرشف المدير نفسه
+    // ولا يخفّض دوره حتى لا يُقفل خارج نظامه.
+    match /members/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isManager());
+      allow create: if (isBootstrapManager() && request.auth.uid == uid &&
+          request.resource.data.get('role', '') == 'manager' &&
+          request.resource.data.get('archived', false) != true)
+        || (isManager() && request.resource.data.get('role', '') in ['manager', 'partner']);
+      allow update: if isManager() &&
+        !(request.auth.uid == uid &&
+          (request.resource.data.get('archived', false) == true ||
+           request.resource.data.get('role', '') != 'manager'));
+      allow delete: if false;
+    }
+
+    // إعدادات المحل والشركاء: قراءة للأعضاء الفاعلين، كتابة للمدير فقط
+    match /settings/{doc} {
+      allow read: if isMember();
+      allow write: if isManager();
+    }
+
+    // الدخل والمصاريف اليومية: قراءة للأعضاء، إضافة/تعديل بحسب الصلاحية، لا حذف (أرشفة فقط)
+    match /income/{doc} {
+      allow read: if isMember();
+      allow create, update: if can('addIncome');
+      allow delete: if false;
+    }
+    match /expenses/{doc} {
+      allow read: if isMember();
+      allow create, update: if can('addExpense');
+      allow delete: if false;
+    }
+
+    // الثابتة والعمال والتوزيعات: قراءة للأعضاء، كتابة للمدير فقط، لا حذف
+    match /fixed/{doc}        { allow read: if isMember(); allow create, update: if isManager(); allow delete: if false; }
+    match /workers/{doc}      { allow read: if isMember(); allow create, update: if isManager(); allow delete: if false; }
+    match /distributions/{doc}{ allow read: if isMember(); allow create, update: if isManager(); allow delete: if false; }
+
+    // سجل التدقيق: إضافة للأعضاء الفاعلين، قراءة للمدير، لا تعديل ولا حذف
+    match /audit/{doc} {
+      allow read: if isManager();
+      allow create: if isMember();
+      allow update, delete: if false;
+    }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}

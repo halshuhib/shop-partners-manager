@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مدير المحل والشركاء</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1 id="shopTitle">مدير المحل والشركاء</h1>
+    <p id="sessionLine" class="muted">جارٍ التحقق من الجلسة…</p>
+  </div>
+  <div class="top-actions">
+    <span id="syncBadge" class="badge">محلي فقط — المزامنة غير مفعّلة بعد</span>
+    <span class="badge version">الإصدار v0.1.1</span>
+    <button id="themeBtn" type="button">الثيم</button>
+    <button id="signOutBtn" type="button" hidden>تسجيل الخروج</button>
+  </div>
+</header>
+
+<main id="app" aria-live="polite"></main>
+
+<div id="modal" class="modal" hidden role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <h2 id="modalTitle"></h2>
+    <div id="modalBody"></div>
+    <div class="row" id="modalActions"></div>
+  </div>
+</div>
+
+<!-- SheetJS (Apache-2.0) مضمّنة محليًا ليعمل الاستيراد دون CDN -->
+<script src="assets/vendor/xlsx.full.min.js"></script>
+<script src="assets/config.js"></script>
+<script src="assets/core.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
