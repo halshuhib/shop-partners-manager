@@ -79,11 +79,34 @@ t('الإعدادات: إدارة أعضاء المزامنة للمدير', () 
   ['أعضاء المزامنة','إضافة العضو وتفعيله','أرشفة العضوية','حفظ صلاحيات الأعضاء','nmUid']
     .forEach(x => assert.ok(app.includes(x), x));
 });
-t('config.js موجود وفارغ ومحمّل قبل app.js، والإصدار v0.1.1', () => {
+t('config.js مضمّن ومحمّل قبل app.js، والإصدار v0.1.2', () => {
   const cfg = read('assets/config.js');
-  assert.ok(cfg.includes("apiKey: ''") && cfg.includes("projectId: ''"));
+  assert.ok(/apiKey: '[^']+'/.test(cfg) && /projectId: '[^']+'/.test(cfg));
   const index = read('index.html');
   assert.ok(index.indexOf('assets/config.js') < index.indexOf('assets/app.js'));
-  assert.ok(index.includes('v0.1.1'));
+  assert.ok(index.includes('v0.1.2'));
+});
+t('إنشاء حساب جديد: زر سحابي فقط ونموذج بعينين وسياسة معلنة', () => {
+  const app = read('assets/app.js');
+  assert.ok(app.includes("id=\"liSignup\">إنشاء حساب جديد</button>"));
+  assert.ok(app.includes('function renderSignup()'));
+  assert.ok(app.includes("pwField('rgPass'") && app.includes("pwField('rgPass2'"));
+  assert.ok(app.includes('سياسة كلمة المرور: 8 أحرف على الأقل'));
+  assert.ok(app.includes('رجوع إلى تسجيل الدخول'));
+  // الزر داخل فرع effectiveFirebaseConfig فلا يظهر في الوضع المحلي
+  assert.ok(/effectiveFirebaseConfig\(\) \? '<button[^']*liSignup/.test(app));
+});
+t('إنشاء الحساب لا يمنح دورًا وينتهي بانتظار التفعيل', () => {
+  const app = read('assets/app.js');
+  const seg = app.slice(app.indexOf('async function cloudSignup'), app.indexOf('async function loadCloudData'));
+  assert.ok(seg.includes('createUserWithEmailAndPassword(email, pass)'));
+  assert.ok(seg.includes("pendingActivation = { email, uid: cred.user.uid, reason: 'pending' }"));
+  assert.ok(seg.includes('signOut()'));
+  assert.ok(!seg.includes("collection('members')") && !seg.includes('role'));
+});
+t('أخطاء إنشاء الحساب عربية برموز: مكرر وضعيفة وبريد وتأكيد', () => {
+  const app = read('assets/app.js');
+  ['AUTH-20','AUTH-21','AUTH-22','AUTH-23','auth/email-already-in-use','auth/weak-password','auth/invalid-email']
+    .forEach(x => assert.ok(app.includes(x), x));
 });
 console.log('\n' + passed + '/' + passed + ' اختبار أمان ناجحًا');

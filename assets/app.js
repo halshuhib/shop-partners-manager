@@ -20,6 +20,7 @@ function blankState() {
 let state = loadLocal();
 let session = null;          // {email,name,role,perms,uid?}
 let pendingActivation = null; // {email,uid,reason} لحساب سحابي بلا عضوية فاعلة
+let authScreen = 'login';    // 'login' | 'signup' (إنشاء حساب سحابي جديد)
 let cloud = null;            // {auth,db,configKey} عند تفعيل المزامنة
 /* إعدادات Firebase الفعّالة: تجاوز المدير، وإلا المضمّنة في assets/config.js،
    وإلا لا مزامنة ويبقى الوضع محليًا موسومًا بصدق. */
@@ -240,7 +241,8 @@ function renderLogin() {
     '<label>البريد<input id="liEmail" type="email" autocomplete="off"></label>' +
     pwField('liPass', 'كلمة المرور') +
     '<div class="row"><button type="button" id="liBtn">دخول</button>' +
-    (effectiveFirebaseConfig() ? '<button type="button" class="secondary" id="liReset">نسيت كلمة المرور</button>' : '') + '</div></div>';
+    (effectiveFirebaseConfig() ? '<button type="button" class="secondary" id="liSignup">إنشاء حساب جديد</button>' +
+      '<button type="button" class="secondary" id="liReset">نسيت كلمة المرور</button>' : '') + '</div></div>';
   wireEyes();
   $('#liBtn').onclick = async ev => {
     const btn = ev.target; btn.disabled = true; btn.textContent = 'جارٍ الدخول…';
@@ -257,6 +259,8 @@ function renderLogin() {
     } catch (e) { errorPopup(e.code || 'AUTH-99', e.msg || 'تعذر تسجيل الدخول.', 'تأكد من البريد وكلمة المرور ثم حاول مرة أخرى.'); }
     btn.disabled = false; btn.textContent = 'دخول';
   };
+  const sg = $('#liSignup');
+  if (sg) sg.onclick = () => { authScreen = 'signup'; render(); };
   const rs = $('#liReset');
   if (rs) rs.onclick = async () => {
     const email = $('#liEmail').value.trim().toLowerCase();
@@ -264,6 +268,36 @@ function renderLogin() {
     try { await initCloud(); await cloud.auth.sendPasswordResetEmail(email);
       info('أُرسل رابط الاستعادة', 'افتح بريدك واتبع الرابط. قد تصل الرسالة في البريد المزعج. ملاحظة: كل طلب جديد يلغي الرابط السابق، فاستخدم أحدث رسالة فقط.');
     } catch (e) { errorPopup('AUTH-03', 'تعذر إرسال رابط الاستعادة.', 'تأكد من البريد والاتصال ثم حاول مرة أخرى.'); }
+  };
+}
+
+function renderSignup() {
+  renderHeader();
+  $('#app').innerHTML = '<div class="card"><h2>إنشاء حساب جديد</h2>' +
+    '<p>أنشئ حسابك بنفسك ببريدك وكلمة مرورك. إنشاء الحساب لا يمنحك أي دور ولا وصولًا ' +
+    'لبيانات المحل؛ بعد الإنشاء تظهر لك شاشة «بانتظار التفعيل» بمعرّفك UID لترسله ' +
+    'إلى صاحب المشروع أو المدير ليمنحك الدور.</p>' +
+    '<label>البريد<input id="rgEmail" type="email" autocomplete="off"></label>' +
+    pwField('rgPass', 'كلمة المرور (8 أحرف على الأقل)') +
+    pwField('rgPass2', 'تأكيد كلمة المرور') +
+    '<p class="muted">سياسة كلمة المرور: 8 أحرف على الأقل. اكتبها بنفسك هنا فقط، ولا ترسلها لأي أحد.</p>' +
+    '<div class="row"><button type="button" id="rgBtn">إنشاء الحساب</button>' +
+    '<button type="button" class="secondary" id="rgBack">رجوع إلى تسجيل الدخول</button></div></div>';
+  wireEyes();
+  $('#rgBack').onclick = () => { authScreen = 'login'; render(); };
+  $('#rgBtn').onclick = async ev => {
+    const btn = ev.target; btn.disabled = true; btn.textContent = 'جارٍ إنشاء الحساب…';
+    try {
+      const email = $('#rgEmail').value.trim().toLowerCase(),
+            pass = $('#rgPass').value, pass2 = $('#rgPass2').value;
+      if (!email) throw {code:'AUTH-22', msg:'أدخل بريدك الإلكتروني.', next:'اكتب بريدًا صحيحًا ثم حاول مرة أخرى.'};
+      if (pass.length < 8) throw {code:'AUTH-21', msg:'كلمة المرور ضعيفة؛ اجعلها 8 أحرف على الأقل.', next:'اختر كلمة مرور أطول ثم حاول مرة أخرى.'};
+      if (pass !== pass2) throw {code:'AUTH-23', msg:'كلمة المرور وتأكيدها غير متطابقين.', next:'أعد كتابة التأكيد مطابقًا لكلمة المرور ثم حاول مرة أخرى.'};
+      await cloudSignup(email, pass);
+      authScreen = 'login';
+      render();
+    } catch (e) { errorPopup(e.code || 'AUTH-29', e.msg || 'تعذر إنشاء الحساب.', e.next || 'راجع البريد وكلمة المرور ثم حاول مرة أخرى.'); }
+    btn.disabled = false; btn.textContent = 'إنشاء الحساب';
   };
 }
 
@@ -995,6 +1029,28 @@ async function cloudLogin(email, pass) {
   session = { email, name: member.name || email, role: member.role, perms: member.perms || {}, uid: uidFb };
   await loadCloudData();
 }
+async function cloudSignup(email, pass) {
+  await initCloud();
+  let cred;
+  try { cred = await cloud.auth.createUserWithEmailAndPassword(email, pass); }
+  catch (e) {
+    const map = {
+      'auth/email-already-in-use': {code:'AUTH-20', msg:'هذا البريد مستخدم في حساب موجود.',
+        next:'سجّل دخولك به من شاشة الدخول، أو استخدم «نسيت كلمة المرور» إن نسيتها.'},
+      'auth/weak-password': {code:'AUTH-21', msg:'كلمة المرور ضعيفة؛ اجعلها 8 أحرف على الأقل.',
+        next:'اختر كلمة مرور أطول ثم حاول مرة أخرى.'},
+      'auth/invalid-email': {code:'AUTH-22', msg:'البريد الإلكتروني غير صحيح.',
+        next:'راجع كتابة البريد ثم حاول مرة أخرى.'}
+    };
+    throw map[e && e.code] || {code:'AUTH-24', msg:'تعذر إنشاء الحساب.',
+      next:'تأكد من الاتصال والبريد ثم حاول مرة أخرى.'};
+  }
+  /* إنشاء الحساب وحده لا يمنح دورًا ولا وصولًا: خروج فوري وشاشة انتظار التفعيل بالمعرّف */
+  pendingActivation = { email, uid: cred.user.uid, reason: 'pending' };
+  session = null;
+  await cloud.auth.signOut();
+  cloud = null;
+}
 async function loadCloudData() {
   const cols = ['income','expenses','fixed','workers','distributions'];
   for (const col of cols) {
@@ -1017,7 +1073,7 @@ function render() {
   renderHeader();
   if (pendingActivation) return renderPending();
   if (!session && !state.settings.setupDone && !effectiveFirebaseConfig()) return renderSetup();
-  if (!session) return renderLogin();
+  if (!session) return authScreen === 'signup' && effectiveFirebaseConfig() ? renderSignup() : renderLogin();
   if (!state.settings.setupDone) return renderSetup();
   ({dashboard:renderDashboard, income:renderIncome, expenses:renderExpenses, fixed:renderFixed,
     workers:renderWorkers, closing:renderClosing, stats:renderStats, transfer:renderTransfer,
