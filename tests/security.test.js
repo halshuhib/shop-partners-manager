@@ -79,12 +79,12 @@ t('الإعدادات: إدارة أعضاء المزامنة للمدير', () 
   ['أعضاء المزامنة','إضافة العضو وتفعيله','أرشفة العضوية','حفظ صلاحيات الأعضاء','nmUid']
     .forEach(x => assert.ok(app.includes(x), x));
 });
-t('config.js مضمّن ومحمّل قبل app.js، والإصدار v0.1.2', () => {
+t('config.js مضمّن ومحمّل قبل app.js، والإصدار v0.1.3', () => {
   const cfg = read('assets/config.js');
   assert.ok(/apiKey: '[^']+'/.test(cfg) && /projectId: '[^']+'/.test(cfg));
   const index = read('index.html');
   assert.ok(index.indexOf('assets/config.js') < index.indexOf('assets/app.js'));
-  assert.ok(index.includes('v0.1.2'));
+  assert.ok(index.includes('v0.1.3'));
 });
 t('إنشاء حساب جديد: زر سحابي فقط ونموذج بعينين وسياسة معلنة', () => {
   const app = read('assets/app.js');

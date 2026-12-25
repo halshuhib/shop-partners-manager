@@ -62,6 +62,9 @@ const isManager = () => session && session.role === 'manager';
 const can = perm => isManager() || (session && session.perms && session.perms[perm]);
 const fmt = n => (n === null || n === undefined || n === '') ? '--'
   : Number(n).toLocaleString('ar-SA', {maximumFractionDigits:2}) + ' ' + esc(state.settings.currency || '');
+const incomeBreakdown = i => { const p = C.incomeParts(i);
+  return 'نقدًا ' + fmt(p.cash) + ' · شبكة ' + fmt(p.card) +
+    (p.unclassified ? ' · غير مصنّف ' + fmt(p.unclassified) : '') + ' · المجموع ' + fmt(p.total); };
 
 let modalSeq = 0;
 function showModal(title, bodyHtml, actions) {
@@ -334,7 +337,8 @@ function renderDashboard() {
     (alerts.length ? '<div class="alert"><b>تنبيه إقامات:</b> ' + alerts.map(a =>
       esc(a.worker.name) + ' — ' + (a.days < 0 ? 'منتهية منذ ' + Math.abs(a.days) + ' يوم' : 'تنتهي خلال ' + a.days + ' يوم')).join('؛ ') + '</div>' : '') +
     (hasData ? '<div class="grid">' +
-      [['دخل الشهر', s.income],['المصروفات الثابتة', s.fixed],['المصاريف المتغيرة', s.variable],
+      [['دخل نقدًا', s.incomeCash],['دخل شبكة', s.incomeCard],['دخل غير مصنّف', s.incomeUnclassified],
+       ['مجموع دخل الشهر', s.income],['المصروفات الثابتة', s.fixed],['المصاريف المتغيرة', s.variable],
        ['صافي الشهر (ربح/خسارة)', s.net],['موجودات الصندوق', s.cashBox],
        ['المتبقي بعد التوزيع', s.remaining]].map(([k,v]) =>
         '<div class="stat">' + k + '<b>' + fmt(v) + '</b></div>').join('') + '</div>' +
@@ -345,46 +349,89 @@ function renderDashboard() {
 }
 
 function renderIncome() {
-  const items = C.active(state.income).filter(i => C.inMonth(i, selYear, selMonth))
-    .sort((a,b) => String(a.date).localeCompare(String(b.date)));
+  const q = (renderIncome.q || '').trim(), type = renderIncome.type || '';
+  let items = C.active(state.income).filter(i => C.inMonth(i, selYear, selMonth));
+  const monthItems = items.slice();
+  if (q) items = items.filter(i => String(i.date).includes(q) || String(i.note || '').includes(q));
+  if (type === 'cash') items = items.filter(i => C.incomeParts(i).cash > 0);
+  if (type === 'card') items = items.filter(i => C.incomeParts(i).card > 0);
+  if (type === 'unclassified') items = items.filter(i => C.incomeParts(i).unclassified > 0);
+  items.sort((a,b) => String(a.date).localeCompare(String(b.date)));
   const archived = state.income.filter(i => i.archived && C.inMonth(i, selYear, selMonth));
-  const byDay = {}; items.forEach(i => { const d = +String(i.date).slice(8,10); byDay[d] = (byDay[d]||0) + C.num(i.amount); });
+  const byDay = {};
+  monthItems.forEach(i => { const d = +String(i.date).slice(8,10), p = C.incomeParts(i);
+    byDay[d] = byDay[d] || {cash:0, card:0, unclassified:0, total:0};
+    byDay[d].cash += p.cash; byDay[d].card += p.card; byDay[d].unclassified += p.unclassified; byDay[d].total += p.total; });
   const daysInMonth = new Date(selYear, selMonth, 0).getDate();
-  const total = items.reduce((s,i) => s + C.num(i.amount), 0);
-  const yearTotal = C.yearSummary(state, selYear).income;
+  const ms = C.monthSummary(state, selYear, selMonth);
+  const ys = C.yearSummary(state, selYear);
   shell('<div class="card"><h2>الدخل اليومي — ' + C.MONTHS[selMonth-1] + ' ' + selYear + '</h2>' + monthPicker() +
-    '<p>مجموع الشهر: <b>' + fmt(total) + '</b> · مجموع السنة: <b>' + fmt(yearTotal) + '</b></p>' +
-    '<div class="cal">' + Array.from({length:daysInMonth}, (_,i) => i+1).map(d =>
-      '<button type="button" class="day' + (byDay[d] ? ' has' : '') + '" data-day="' + d + '"><b>' + d + '</b>' +
-      (byDay[d] ? fmt(byDay[d]) : '--') + '</button>').join('') + '</div>' +
+    '<p>الشهر: نقدًا <b>' + fmt(ms.incomeCash) + '</b> · شبكة <b>' + fmt(ms.incomeCard) + '</b>' +
+    (ms.incomeUnclassified ? ' · غير مصنّف <b>' + fmt(ms.incomeUnclassified) + '</b>' : '') +
+    ' · المجموع <b>' + fmt(ms.income) + '</b><br>السنة: نقدًا <b>' + fmt(ys.incomeCash) + '</b> · شبكة <b>' + fmt(ys.incomeCard) + '</b>' +
+    (ys.incomeUnclassified ? ' · غير مصنّف <b>' + fmt(ys.incomeUnclassified) + '</b>' : '') +
+    ' · المجموع <b>' + fmt(ys.income) + '</b></p>' +
+    '<div class="cal">' + Array.from({length:daysInMonth}, (_,i) => i+1).map(d => {
+      const p = byDay[d];
+      return '<button type="button" class="day' + (p ? ' has' : '') + '" data-day="' + d + '"><b>' + d + '</b>' +
+        (p ? '<span>نقدًا ' + fmt(p.cash) + '</span><span>شبكة ' + fmt(p.card) + '</span>' +
+          (p.unclassified ? '<span>غير مصنّف ' + fmt(p.unclassified) + '</span>' : '') +
+          '<span class="day-total">المجموع ' + fmt(p.total) + '</span>' : '--') + '</button>'; }).join('') + '</div>' +
     (can('addIncome') ? '<h3>إضافة دخل</h3><label>التاريخ<input id="incDate" type="date" value="' + todayISO() + '"></label>' +
-      '<label>المبلغ<input id="incAmount" type="number" min="0" step="0.01"></label>' +
+      '<label>نقدًا<input id="incCash" type="number" min="0" step="0.01" placeholder="0"></label>' +
+      '<label>شبكة (مدى/بطاقات)<input id="incCard" type="number" min="0" step="0.01" placeholder="0"></label>' +
+      '<label>المجموع (يُحسب تلقائيًا)<input id="incTotal" type="text" readonly value="--"></label>' +
       '<label>ملاحظة (اختياري)<input id="incNote"></label>' +
       '<div class="row"><button type="button" id="incAdd">إضافة الدخل</button></div>' : '<p class="muted">صلاحيتك للعرض فقط في الدخل.</p>') +
-    '<h3>سجل الشهر</h3>' + (items.length ? '<div class="table-wrap"><table><tr><th>التاريخ</th><th>المبلغ</th><th>ملاحظة</th><th>إجراء</th></tr>' +
-      items.map(i => '<tr><td>' + esc(i.date) + '</td><td>' + fmt(i.amount) + '</td><td>' + esc(i.note||'--') + '</td>' +
+    '<h3>سجل الشهر</h3>' +
+    '<div class="row"><input id="incSearch" placeholder="بحث بالتاريخ أو الملاحظة" value="' + esc(q) + '" style="flex:2">' +
+    '<select id="incType" style="flex:1"><option value="">كل الأنواع</option>' +
+    '<option value="cash"' + (type==='cash'?' selected':'') + '>فيه نقدًا</option>' +
+    '<option value="card"' + (type==='card'?' selected':'') + '>فيه شبكة</option>' +
+    '<option value="unclassified"' + (type==='unclassified'?' selected':'') + '>غير مصنّف</option></select>' +
+    '<button type="button" class="secondary" id="incFilter">تصفية</button></div>' +
+    (items.length ? '<div class="table-wrap"><table><tr><th>التاريخ</th><th>نقدًا</th><th>شبكة</th><th>غير مصنّف</th><th>المجموع</th><th>ملاحظة</th><th>إجراء</th></tr>' +
+      items.map(i => { const p = C.incomeParts(i);
+        return '<tr><td>' + esc(i.date) + '</td><td>' + fmt(p.cash) + '</td><td>' + fmt(p.card) + '</td><td>' +
+        (p.unclassified ? fmt(p.unclassified) : '--') + '</td><td><b>' + fmt(p.total) + '</b></td><td>' + esc(i.note||'--') + '</td>' +
         '<td>' + (can('addIncome') ? '<button type="button" class="secondary" data-inc-edit="' + i.id + '">تعديل</button> ' +
-        '<button type="button" class="secondary" data-inc-arch="' + i.id + '">أرشفة</button>' : '--') + '</td></tr>').join('') + '</table></div>'
-      : '<div class="empty">لا دخل مسجل في هذا الشهر بعد.</div>') +
+        '<button type="button" class="secondary" data-inc-arch="' + i.id + '">أرشفة</button>' : '--') + '</td></tr>'; }).join('') + '</table></div>'
+      : '<div class="empty">لا دخل مطابق في هذا الشهر.</div>') +
     (archived.length ? '<h3>المؤرشف</h3>' + archived.map(i =>
-      '<p>' + esc(i.date) + ' — ' + fmt(i.amount) + ' <button type="button" class="secondary" data-inc-restore="' + i.id + '">استعادة</button></p>').join('') : '') +
+      '<p>' + esc(i.date) + ' — ' + incomeBreakdown(i) + ' <button type="button" class="secondary" data-inc-restore="' + i.id + '">استعادة</button></p>').join('') : '') +
     '</div>');
   wireMonthPicker();
+  const wireTotal = (cashId, cardId, totalId) => {
+    const update = () => { const v = C.validateIncome(document.getElementById(cashId).value, document.getElementById(cardId).value);
+      document.getElementById(totalId).value = v.ok ? fmt(v.total) : '--'; };
+    document.getElementById(cashId).oninput = update;
+    document.getElementById(cardId).oninput = update; update();
+  };
+  if (can('addIncome')) wireTotal('incCash', 'incCard', 'incTotal');
+  $('#incFilter').onclick = () => { renderIncome.q = $('#incSearch').value; renderIncome.type = $('#incType').value; render(); };
   document.querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
     const d = selYear + '-' + String(selMonth).padStart(2,'0') + '-' + String(b.dataset.day).padStart(2,'0');
-    const el = $('#incDate'); if (el) { el.value = d; $('#incAmount').focus(); }
-    else info('دخل ' + d, byDay[b.dataset.day] ? fmt(byDay[b.dataset.day]) : 'لا دخل مسجل في هذا اليوم.');
+    const el = $('#incDate');
+    if (el) { el.value = d; $('#incCash').focus(); }
+    else { const p = byDay[b.dataset.day];
+      info('دخل ' + d, p ? 'نقدًا ' + fmt(p.cash) + '، شبكة ' + fmt(p.card) +
+        (p.unclassified ? '، غير مصنّف ' + fmt(p.unclassified) : '') + '، المجموع ' + fmt(p.total) + '.'
+        : 'لا دخل مسجل في هذا اليوم.'); }
   });
   const add = $('#incAdd');
   if (add) add.onclick = async () => {
-    const date = $('#incDate').value, amount = Number($('#incAmount').value);
-    if (!date || !(amount > 0)) return errorPopup('INC-01', 'أدخل تاريخًا ومبلغًا أكبر من صفر.', 'راجع الحقلين ثم اضغط «إضافة الدخل».');
-    const item = { id:uid(), date, amount, note:$('#incNote').value.trim(), archived:false, createdBy:session.email, createdAt:new Date().toISOString() };
-    state.income.push(item); await persist('income', item); await audit('إضافة دخل', date + ' — ' + fmt(amount)); render();
+    const date = $('#incDate').value;
+    const v = C.validateIncome($('#incCash').value, $('#incCard').value);
+    if (!date) return errorPopup('INC-01', 'أدخل تاريخ الدخل.', 'اختر التاريخ ثم اضغط «إضافة الدخل».');
+    if (!v.ok) return errorPopup(v.code, v.msg, 'يكفي مبلغ في نقدًا أو شبكة أو كليهما، والمجموع يُحسب تلقائيًا.');
+    const item = { id:uid(), date, cash:v.cash, card:v.card, unclassified:0, amount:v.total,
+      note:$('#incNote').value.trim(), archived:false, createdBy:session.email, createdAt:new Date().toISOString() };
+    state.income.push(item); await persist('income', item);
+    await audit('إضافة دخل', date + ' — ' + incomeBreakdown(item)); render();
   };
   document.querySelectorAll('[data-inc-arch]').forEach(b => b.onclick = () => {
     const i = state.income.find(x => x.id === b.dataset.incArch);
-    confirmNamed('أرشفة دخل ' + i.date, 'سيُؤرشف دخل ' + i.date + ' بمبلغ ' + fmt(i.amount) + ' ويخرج من المجاميع، ويمكن استعادته.', 'أرشفة',
+    confirmNamed('أرشفة دخل ' + i.date, 'سيُؤرشف دخل ' + i.date + ' (' + incomeBreakdown(i) + ') ويخرج من المجاميع، ويمكن استعادته.', 'أرشفة',
       async () => { i.archived = true; await persist('income', i); await audit('أرشفة دخل', i.date); render(); });
   });
   document.querySelectorAll('[data-inc-restore]').forEach(b => b.onclick = async () => {
@@ -393,16 +440,29 @@ function renderIncome() {
   });
   document.querySelectorAll('[data-inc-edit]').forEach(b => b.onclick = () => {
     const i = state.income.find(x => x.id === b.dataset.incEdit);
+    const p = C.incomeParts(i), legacy = p.unclassified > 0 && !p.classified;
     showModal('تعديل دخل ' + i.date,
+      (legacy ? '<p class="alert">هذا قيد قديم غير مصنّف بمبلغ <b>' + fmt(p.unclassified) +
+        '</b>. وزّعه بين نقدًا وشبكة بحيث يساوي مجموعهما المبلغ نفسه.</p>' : '') +
       '<label>التاريخ<input id="eIncDate" type="date" value="' + esc(i.date) + '"></label>' +
-      '<label>المبلغ<input id="eIncAmount" type="number" min="0" step="0.01" value="' + i.amount + '"></label>' +
+      '<label>نقدًا<input id="eIncCash" type="number" min="0" step="0.01" value="' + (legacy ? '' : p.cash) + '" placeholder="0"></label>' +
+      '<label>شبكة (مدى/بطاقات)<input id="eIncCard" type="number" min="0" step="0.01" value="' + (legacy ? '' : p.card) + '" placeholder="0"></label>' +
+      '<label>المجموع (يُحسب تلقائيًا)<input id="eIncTotal" type="text" readonly value="--"></label>' +
       '<label>ملاحظة<input id="eIncNote" value="' + esc(i.note||'') + '"></label>',
       [{label:'إلغاء', cls:'secondary'}, {label:'حفظ التعديل', onClick: async () => {
-        const amount = Number($('#eIncAmount').value);
-        if (!$('#eIncDate').value || !(amount > 0)) { errorPopup('INC-02','أدخل تاريخًا ومبلغًا أكبر من صفر.'); return false; }
-        i.date = $('#eIncDate').value; i.amount = amount; i.note = $('#eIncNote').value.trim();
-        await persist('income', i); await audit('تعديل دخل', i.date); render();
+        const v = C.validateIncome($('#eIncCash').value, $('#eIncCard').value);
+        if (!$('#eIncDate').value) { errorPopup('INC-02','أدخل تاريخ الدخل.'); return false; }
+        if (!v.ok) { errorPopup(v.code, v.msg, 'يكفي مبلغ في نقدًا أو شبكة أو كليهما.'); return false; }
+        if (legacy && Math.abs(v.total - p.unclassified) > 0.005) {
+          errorPopup('INC-05', 'مجموع نقدًا وشبكة يجب أن يساوي المبلغ غير المصنّف ' + fmt(p.unclassified) + '.',
+            'عدّل الحقلين حتى يساوي مجموعهما المبلغ القديم، أو أرشف القيد وأضف قيدًا جديدًا إن كان المبلغ نفسه خطأ.');
+          return false;
+        }
+        i.date = $('#eIncDate').value; i.cash = v.cash; i.card = v.card; i.unclassified = 0;
+        i.amount = v.total; i.note = $('#eIncNote').value.trim();
+        await persist('income', i); await audit('تعديل دخل', i.date + ' — ' + incomeBreakdown(i)); render();
       }}]);
+    wireTotal('eIncCash', 'eIncCard', 'eIncTotal');
   });
 }
 
@@ -559,7 +619,8 @@ function renderClosing() {
   const shares = C.sharesFor({settings:{partners}}, s.net);
   const history = state.distributions.slice().sort((a,b) => (b.year-a.year) || (b.month-a.month));
   shell('<div class="card"><h2>الإغلاق الشهري والتوزيع — ' + C.MONTHS[selMonth-1] + ' ' + selYear + '</h2>' + monthPicker() +
-    '<div class="grid">' + [['الدخل',s.income],['الثابتة (محل+عمال)',s.fixed],['المتغيرة',s.variable],['الصافي',s.net]]
+    '<div class="grid">' + [['دخل نقدًا',s.incomeCash],['دخل شبكة',s.incomeCard],['دخل غير مصنّف',s.incomeUnclassified],
+      ['مجموع الدخل',s.income],['الثابتة (محل+عمال)',s.fixed],['المتغيرة',s.variable],['الصافي',s.net]]
       .map(([k,v]) => '<div class="stat">' + k + '<b>' + fmt(v) + '</b></div>').join('') + '</div>' +
     '<h3>حصص الشركاء من الإعدادات</h3>' +
     (partners.length ? '<div class="table-wrap"><table><tr><th>الشريك</th><th>النسبة</th><th>الحصة من الصافي</th></tr>' +
@@ -612,11 +673,14 @@ function renderStats() {
       '<text x="' + (i*52+26) + '" y="158" text-anchor="middle" font-size="12">' + C.MONTHS[i].slice(0,4) + '</text></g>';
   }).join('');
   shell('<div class="card"><h2>إحصاءات ' + selYear + '</h2>' + monthPicker() +
-    '<div class="grid">' + [['دخل السنة',y.income],['مصروفات السنة',y.totalExpenses],['صافي السنة',y.net],
+    '<div class="grid">' + [['دخل السنة نقدًا',y.incomeCash],['دخل السنة شبكة',y.incomeCard],
+      ['دخل السنة غير مصنّف',y.incomeUnclassified],['مجموع دخل السنة',y.income],
+      ['مصروفات السنة',y.totalExpenses],['صافي السنة',y.net],
       ['صافي السنة السابقة',prev.net]].map(([k,v]) => '<div class="stat">' + k + '<b>' + fmt(v) + '</b></div>').join('') + '</div>' +
     '<h3>صافي الأشهر</h3><div class="table-wrap"><svg viewBox="0 0 640 170" width="100%" role="img" aria-label="رسم صافي الأشهر">' + bars + '</svg></div>' +
-    '<div class="table-wrap"><table><tr><th>الشهر</th><th>الدخل</th><th>الثابتة</th><th>المتغيرة</th><th>الصافي</th><th>التوزيع</th></tr>' +
-    y.rows.map(r => '<tr><td>' + C.MONTHS[r.month-1] + '</td><td>' + fmt(r.income) + '</td><td>' + fmt(r.fixed) + '</td><td>' +
+    '<div class="table-wrap"><table><tr><th>الشهر</th><th>نقدًا</th><th>شبكة</th><th>غير مصنّف</th><th>مجموع الدخل</th><th>الثابتة</th><th>المتغيرة</th><th>الصافي</th><th>التوزيع</th></tr>' +
+    y.rows.map(r => '<tr><td>' + C.MONTHS[r.month-1] + '</td><td>' + fmt(r.incomeCash) + '</td><td>' + fmt(r.incomeCard) + '</td><td>' +
+      (r.incomeUnclassified ? fmt(r.incomeUnclassified) : '--') + '</td><td>' + fmt(r.income) + '</td><td>' + fmt(r.fixed) + '</td><td>' +
       fmt(r.variable) + '</td><td>' + fmt(r.net) + '</td><td>' + (r.distributed ? 'تم' : 'لم يتم') + '</td></tr>').join('') +
     '</table></div></div>');
   wireMonthPicker();
@@ -631,7 +695,7 @@ function renderTransfer() {
   shell('<div class="card"><h2>الاستيراد والتصدير والنسخ الاحتياطي</h2>' +
     '<h3>استيراد Excel (اختياري)</h3>' +
     '<p>لنقل بياناتك من ملف إكسل ببنية مشابهة (أوراق: الدخل اليومي، المصاريف اليومية، المصاريف الثابتة، مصاريف العمال). ' +
-    'يُقرأ الملف في متصفحك فقط ولا يُرفع لأي خادم. سترى معاينة بالأعداد والمجاميع قبل أي حفظ.</p>' +
+    'يُقرأ الملف في متصفحك فقط ولا يُرفع لأي خادم. إن وُجد عمودا «نقدًا» و«شبكة» قُرئا، وإن وُجد مبلغ واحد حُفظ غير مصنّف. سترى معاينة بالأعداد والمجاميع قبل أي حفظ.</p>' +
     '<label>سنة البيانات المستوردة<input id="impYear" type="number" value="' + selYear + '"></label>' +
     '<label>اختر ملف Excel<input id="impFile" type="file" accept=".xlsx,.xls"></label>' +
     '<div class="row"><button type="button" id="impPreviewBtn">معاينة الاستيراد</button></div>' +
@@ -656,7 +720,9 @@ function renderTransfer() {
       importPreview = C.parseWorkbook(sheets, +$('#impYear').value || selYear);
       const p = importPreview;
       $('#impPreview').innerHTML = '<div class="ok"><b>معاينة قبل الحفظ</b> — لم يُحفظ شيء بعد.<br>' +
-        'دخل يومي: ' + p.counts.income + ' قيدًا بمجموع ' + fmt(p.totals.income) + '<br>' +
+        'دخل يومي: ' + p.counts.income + ' قيدًا — نقدًا ' + fmt(p.totals.incomeCash) + '، شبكة ' + fmt(p.totals.incomeCard) +
+        (p.totals.incomeUnclassified ? '، غير مصنّف ' + fmt(p.totals.incomeUnclassified) + ' (مبلغ واحد بلا عمودي نقد/شبكة، يوزَّع لاحقًا من تعديل القيد)' : '') +
+        '، المجموع ' + fmt(p.totals.income) + '<br>' +
         'مصاريف يومية: ' + p.counts.expenses + ' قيدًا بمجموع ' + fmt(p.totals.expenses) + ' (تُحفظ ضمن شهرها دون اختراع يوم)<br>' +
         'بنود ثابتة: ' + p.counts.fixed + ' بمجموع سنوي ' + fmt(p.totals.fixedAnnual) + '<br>' +
         'عمال: ' + p.counts.workers + ' بمجموع سنوي ' + fmt(p.totals.workersAnnual) + '<br>' +
@@ -682,7 +748,9 @@ function renderTransfer() {
     if (!window.XLSX) return errorPopup('EXP-01', 'مكتبة Excel لم تُحمَّل.', 'تحقق من الاتصال ثم أعد تحميل الصفحة.');
     const wb = XLSX.utils.book_new();
     const addSheet = (name, rows) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), name);
-    addSheet('الدخل اليومي', [['التاريخ','المبلغ','ملاحظة'], ...C.active(state.income).map(i => [i.date, i.amount, i.note||''])]);
+    addSheet('الدخل اليومي', [['التاريخ','نقدًا','شبكة','غير مصنّف','المجموع','ملاحظة'],
+      ...C.active(state.income).map(i => { const p = C.incomeParts(i);
+        return [i.date, p.cash, p.card, p.unclassified, p.total, i.note||'']; })]);
     addSheet('المصاريف اليومية', [['التاريخ','البيان','التصنيف','المبلغ'],
       ...C.active(state.expenses).map(e => [e.date || (e.year+'-'+e.month), e.desc, e.category||'', e.amount])]);
     addSheet('المصاريف الثابتة', [['البند','سنوي','شهري','يومي'],
@@ -696,9 +764,10 @@ function renderTransfer() {
     info('تم التصدير', 'نُزّل ملف Excel إلى جهازك. تحقق منه في مجلد التنزيلات.');
   };
   $('#expCsv').onclick = () => {
-    const rows = [['النوع','التاريخ','البيان','المبلغ'],
-      ...C.active(state.income).map(i => ['دخل', i.date, i.note||'', i.amount]),
-      ...C.active(state.expenses).map(e => ['مصروف', e.date || (e.year+'-'+e.month), e.desc, e.amount])];
+    const rows = [['النوع','التاريخ','البيان','نقدًا','شبكة','غير مصنّف','المجموع'],
+      ...C.active(state.income).map(i => { const p = C.incomeParts(i);
+        return ['دخل', i.date, i.note||'', p.cash, p.card, p.unclassified, p.total]; }),
+      ...C.active(state.expenses).map(e => ['مصروف', e.date || (e.year+'-'+e.month), e.desc, '', '', '', e.amount])];
     const csv = '\ufeff' + rows.map(r => r.map(v => '"' + String(v).replace(/"/g,'""') + '"').join(',')).join('\n');
     download('shop-partners.csv', new Blob([csv], {type:'text/csv;charset=utf-8'}));
     info('تم التصدير', 'نُزّل ملف CSV إلى جهازك.');
